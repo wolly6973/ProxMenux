@@ -11,6 +11,7 @@ import { useAccess } from "../lib/access"
 
 interface TemperatureSensor {
   sensor_id: string
+  sensor_index: number
   chip_name: string
   sensor_label: string
   current: number | null
@@ -137,7 +138,7 @@ export function TemperatureSensorExclusions() {
                 const excluded = pending.has(sensor.sensor_id) ? pending.get(sensor.sensor_id)! : sensor.excluded
                 const current = sensor.current === null ? "—" : `${sensor.current.toFixed(1)}°C`
                 return (
-                  <div key={sensor.sensor_id} className="grid grid-cols-[1fr_auto] gap-4 py-3 items-center">
+                  <div key={`${sensor.sensor_id}-${sensor.sensor_index}`} className="grid grid-cols-[1fr_auto] gap-4 py-3 items-center">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className={`font-medium ${excluded ? "text-muted-foreground" : ""}`}>{sensor.sensor_label}</span>
