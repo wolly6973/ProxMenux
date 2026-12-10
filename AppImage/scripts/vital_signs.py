@@ -155,17 +155,64 @@ def cpu_temperature(readings=None):
     return 0
 
 
+def _hwmon_sensor_identities(chip):
+    """Map psutil's sensor order to stable sysfs device/label identities.
+
+    hwmonN is an enumeration index and can change across boots. The resolved
+    device path is used instead, together with the kernel-provided label.
+    """
+    import glob
+    import os
+
+    identities = []
+    chip_name = chip.split('-', 1)[0].lower()
+    for hwmon in sorted(glob.glob('/sys/class/hwmon/hwmon*')):
+        try:
+            with open(os.path.join(hwmon, 'name'), encoding='utf-8') as stream:
+                name = stream.read().strip().lower()
+            if name != chip_name:
+                continue
+            device_path = os.path.realpath(os.path.join(hwmon, 'device'))
+            if device_path == os.path.join(hwmon, 'device'):
+                device_path = os.path.realpath(hwmon)
+            labels = {}
+            for label_path in glob.glob(os.path.join(hwmon, 'temp*_label')):
+                basename = os.path.basename(label_path)
+                number = basename[len('temp'):-len('_label')]
+                try:
+                    with open(label_path, encoding='utf-8') as stream:
+                        labels[int(number)] = stream.read().strip()
+                except (OSError, ValueError):
+                    continue
+            identities.append((device_path, labels))
+        except OSError:
+            continue
+
+    # psutil returns temperature entries in tempN order. Only use sysfs
+    # identities when there is one unambiguous matching hwmon device.
+    return identities[0] if len(identities) == 1 else None
+
+
 def _temperature_sensor_rows(readings):
-    """Yield stable sensor IDs and readings; hwmonN is deliberately not used."""
-    occurrences = {}
+    """Yield sensor IDs based on stable device paths, never hwmonN indices."""
     for chip in sorted(readings):
+        sysfs_identity = _hwmon_sensor_identities(chip)
         for index, entry in enumerate(readings[chip]):
             label = str(getattr(entry, 'label', '') or '').strip()
             identity_label = label or f'Sensor {index + 1}'
-            base = f'{chip}::{identity_label}'
-            occurrence = occurrences.get(base, 0) + 1
-            occurrences[base] = occurrence
-            sensor_id = base if occurrence == 1 else f'{base}#{occurrence}'
+            if sysfs_identity:
+                device_path, labels = sysfs_identity
+                sysfs_label = labels.get(index + 1)
+                # Do not attach a sysfs channel identity if psutil's label
+                # disagrees with the kernel label.
+                if sysfs_label and label and sysfs_label != label:
+                    device_path = None
+                if device_path and sysfs_label:
+                    sensor_id = f'{chip}::{device_path}::{sysfs_label}'
+                else:
+                    sensor_id = f'{chip}::{identity_label}'
+            else:
+                sensor_id = f'{chip}::{identity_label}'
             yield sensor_id, chip, identity_label, entry
 
 
