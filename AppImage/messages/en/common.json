@@ -3194,6 +3194,22 @@
       "notConnected": "Not connected",
       "saveFailed": "Could not save the disk exclusions.",
       "help": "An excluded disk gets no scheduled temperature or SMART reads — not even a power-mode query — so it is left entirely alone. Opening its SMART details still reads it."
+    },
+    "temperatureExclusions": {
+      "title": "Temperature sensor exclusions",
+      "description": "Choose which hardware sensors are included in Health Monitor temperature alerts. Excluded sensors remain visible in the hardware inventory.",
+      "sensor": "Sensor",
+      "current": "Current",
+      "monitored": "Included in alerts",
+      "excluded": "Ignored by alerts",
+      "empty": "No temperature sensors were detected.",
+      "edit": "Edit",
+      "save": "Save",
+      "cancel": "Cancel",
+      "saved": "Saved",
+      "saveFailed": "Could not save the sensor exclusions. Please try again.",
+      "help": "Turn off a sensor to exclude it from Health Monitor warning and critical temperature calculations. This does not hide it from hardware monitoring or change the sensor readings. Use this for sensors that report invalid values; keep real CPU, GPU and device temperatures enabled.",
+      "notDetected": "Not detected"
     }
   },
   "login": {

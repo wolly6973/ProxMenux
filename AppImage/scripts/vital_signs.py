@@ -155,9 +155,103 @@ def cpu_temperature(readings=None):
     return 0
 
 
-def highest_temperature(readings=None):
-    """The highest temperature any sensor reports, or None."""
+def _hwmon_sensor_identities(chip):
+    """Map psutil's sensor order to stable sysfs device/label identities.
+
+    hwmonN is an enumeration index and can change across boots. The resolved
+    device path is used instead, together with the kernel-provided label.
+    """
+    import glob
+    import os
+
+    identities = []
+    chip_name = chip.split('-', 1)[0].lower()
+    for hwmon in sorted(glob.glob('/sys/class/hwmon/hwmon*')):
+        try:
+            with open(os.path.join(hwmon, 'name'), encoding='utf-8') as stream:
+                name = stream.read().strip().lower()
+            if name != chip_name:
+                continue
+            device_path = os.path.realpath(os.path.join(hwmon, 'device'))
+            if device_path == os.path.join(hwmon, 'device'):
+                # Without a real device symlink, hwmonN would leak into the
+                # ID and make it change when enumeration order changes.
+                continue
+            labels = {}
+            for label_path in glob.glob(os.path.join(hwmon, 'temp*_label')):
+                basename = os.path.basename(label_path)
+                number = basename[len('temp'):-len('_label')]
+                try:
+                    with open(label_path, encoding='utf-8') as stream:
+                        labels[int(number)] = stream.read().strip()
+                except (OSError, ValueError):
+                    continue
+            identities.append((device_path, labels))
+        except OSError:
+            continue
+
+    # psutil returns temperature entries in tempN order. Only use sysfs
+    # identities when there is one unambiguous matching hwmon device.
+    return identities[0] if len(identities) == 1 else None
+
+
+def _temperature_sensor_rows(readings):
+    """Yield sensor IDs based on device paths and kernel tempN channel IDs.
+
+    If sysfs cannot disambiguate duplicate labels, those entries intentionally
+    share a chip/label ID so one exclusion applies to the ambiguous group;
+    enumeration order is never used to assign a persistent identity.
+    """
+    for chip in sorted(readings):
+        sysfs_identity = _hwmon_sensor_identities(chip)
+        for index, entry in enumerate(readings[chip]):
+            label = str(getattr(entry, 'label', '') or '').strip()
+            identity_label = label or f'Sensor {index + 1}'
+            if sysfs_identity:
+                device_path, labels = sysfs_identity
+                sysfs_label = labels.get(index + 1)
+                # Do not attach a sysfs channel identity if psutil's label
+                # disagrees with the kernel label.
+                if sysfs_label and label and sysfs_label != label:
+                    device_path = None
+                if device_path and sysfs_label:
+                    sensor_id = f'{chip}::{device_path}::temp{index + 1}::{sysfs_label}'
+                else:
+                    sensor_id = f'{chip}::{identity_label}'
+            else:
+                sensor_id = f'{chip}::{identity_label}'
+            yield sensor_id, chip, identity_label, entry
+
+
+def temperature_sensor_inventory(readings=None):
+    """Return all reported sensors, including invalid readings, for the UI."""
     readings = temperatures() if readings is None else readings
-    values = [float(entry.current) for entries in readings.values() for entry in entries
-              if isinstance(entry.current, (int, float)) and 0 < entry.current < 150]
+    result = []
+    for row_index, (sensor_id, chip, label, entry) in enumerate(_temperature_sensor_rows(readings)):
+        values = {}
+        for field in ('current', 'high', 'critical'):
+            value = getattr(entry, field, None)
+            values[field] = (
+                float(value) if isinstance(value, (int, float)) and math.isfinite(float(value))
+                else None
+            )
+        result.append({
+            'sensor_id': sensor_id, 'sensor_index': row_index,
+            'chip_name': chip, 'sensor_label': label, **values
+        })
+    return result
+
+
+def highest_temperature(readings=None, excluded_sensors=None):
+    """Highest valid, non-excluded sensor temperature, or None."""
+    readings = temperatures() if readings is None else readings
+    excluded = set(excluded_sensors or ())
+    values = []
+    for sensor_id, _chip, _label, entry in _temperature_sensor_rows(readings):
+        current = getattr(entry, 'current', None)
+        if sensor_id in excluded:
+            continue
+        if (isinstance(current, (int, float)) and math.isfinite(float(current))
+                and 0 < current < 150):
+            values.append(float(current))
     return max(values) if values else None
