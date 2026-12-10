@@ -194,7 +194,12 @@ def _hwmon_sensor_identities(chip):
 
 
 def _temperature_sensor_rows(readings):
-    """Yield sensor IDs based on stable device paths, never hwmonN indices."""
+    """Yield sensor IDs based on device paths and kernel tempN channel IDs.
+
+    If sysfs cannot disambiguate duplicate labels, those entries intentionally
+    share a chip/label ID so one exclusion applies to the ambiguous group;
+    enumeration order is never used to assign a persistent identity.
+    """
     for chip in sorted(readings):
         sysfs_identity = _hwmon_sensor_identities(chip)
         for index, entry in enumerate(readings[chip]):
@@ -208,7 +213,7 @@ def _temperature_sensor_rows(readings):
                 if sysfs_label and label and sysfs_label != label:
                     device_path = None
                 if device_path and sysfs_label:
-                    sensor_id = f'{chip}::{device_path}::{sysfs_label}'
+                    sensor_id = f'{chip}::{device_path}::temp{index + 1}::{sysfs_label}'
                 else:
                     sensor_id = f'{chip}::{identity_label}'
             else:
