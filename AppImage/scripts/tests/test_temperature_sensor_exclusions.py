@@ -2,7 +2,8 @@ import tempfile
 import sys
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 if str(SCRIPTS) not in sys.path:
@@ -10,10 +11,15 @@ if str(SCRIPTS) not in sys.path:
 
 from health_fixture_modules import load_health_persistence, load_source  # noqa: E402
 
+# psutil is not exercised here; match the lightweight import fixture used by
+# test_vital_signs.py so this offline test needs no host dependency installed.
+with mock.patch.dict(sys.modules, {"psutil": ModuleType("psutil")}):
+    vital_signs = load_source("vital_signs")
+
 
 class TemperatureSensorExclusionTests(unittest.TestCase):
     def setUp(self):
-        self.vital_signs = load_source("vital_signs")
+        self.vital_signs = vital_signs
         self.readings = {
             "coretemp": [
                 SimpleNamespace(label="Package id 0", current=43.0, high=82.0, critical=92.0),
