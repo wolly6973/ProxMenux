@@ -653,6 +653,9 @@ def _reset_temperature_health_history():
         health_monitor.state_history['cpu_temp_history'].clear()
         health_monitor.cached_results.pop('cpu_temp', None)
         health_monitor.last_check_times.pop('cpu_temp', None)
+        health_persistence.resolve_error(
+            'cpu_temperature', 'Temperature sensor exclusions changed'
+        )
     except Exception as e:
         print(f"[flask_health_routes] Could not reset temperature history: {e}")
 
@@ -666,12 +669,26 @@ def get_temperature_sensors():
         sensors = vital_signs.temperature_sensor_inventory(
             vital_signs.temperatures(max_age=0)
         )
-        excluded = {
-            item['sensor_id']
-            for item in health_persistence.get_excluded_temperature_sensors()
-        }
+        exclusions = health_persistence.get_excluded_temperature_sensors()
+        excluded = {item['sensor_id'] for item in exclusions}
+        present = {sensor['sensor_id'] for sensor in sensors}
         for sensor in sensors:
             sensor['excluded'] = sensor['sensor_id'] in excluded
+            sensor['present'] = True
+        # Keep exclusions for sensors that are temporarily absent manageable,
+        # just as disk exclusions remain visible after a drive is unplugged.
+        for item in exclusions:
+            if item['sensor_id'] not in present:
+                sensors.append({
+                    'sensor_id': item['sensor_id'],
+                    'chip_name': item['chip_name'],
+                    'sensor_label': item['sensor_label'],
+                    'current': None,
+                    'high': None,
+                    'critical': None,
+                    'excluded': True,
+                    'present': False,
+                })
         return jsonify({'sensors': sensors})
     except Exception as e:
         return jsonify({'error': str(e), 'sensors': []}), 500

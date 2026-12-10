@@ -3208,7 +3208,8 @@
       "cancel": "Cancel",
       "saved": "Saved",
       "saveFailed": "Could not save the sensor exclusions. Please try again.",
-      "help": "Turn off a sensor to exclude it from Health Monitor warning and critical temperature calculations. This does not hide it from hardware monitoring or change the sensor readings. Use this for sensors that report invalid values; keep real CPU, GPU and device temperatures enabled."
+      "help": "Turn off a sensor to exclude it from Health Monitor warning and critical temperature calculations. This does not hide it from hardware monitoring or change the sensor readings. Use this for sensors that report invalid values; keep real CPU, GPU and device temperatures enabled.",
+      "notDetected": "Not detected"
     }
   },
   "login": {

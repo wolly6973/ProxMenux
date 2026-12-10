@@ -17,6 +17,7 @@ interface TemperatureSensor {
   high: number | null
   critical: number | null
   excluded: boolean
+  present?: boolean
 }
 
 export function TemperatureSensorExclusions() {
@@ -141,6 +142,7 @@ export function TemperatureSensorExclusions() {
                       <div className="flex flex-wrap items-center gap-2">
                         <span className={`font-medium ${excluded ? "text-muted-foreground" : ""}`}>{sensor.sensor_label}</span>
                         {excluded && <Badge variant="secondary" className="text-[10px] px-1.5 py-0 bg-blue-500/10 text-blue-400">{t("settings.temperatureExclusions.excluded")}</Badge>}
+                        {sensor.present === false && <Badge variant="outline" className="text-[10px] px-1.5 py-0">{t("settings.temperatureExclusions.notDetected")}</Badge>}
                       </div>
                       <span className="text-xs text-muted-foreground break-all">{sensor.chip_name} · {current}</span>
                     </div>
