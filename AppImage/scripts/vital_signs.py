@@ -174,7 +174,9 @@ def _hwmon_sensor_identities(chip):
                 continue
             device_path = os.path.realpath(os.path.join(hwmon, 'device'))
             if device_path == os.path.join(hwmon, 'device'):
-                device_path = os.path.realpath(hwmon)
+                # Without a real device symlink, hwmonN would leak into the
+                # ID and make it change when enumeration order changes.
+                continue
             labels = {}
             for label_path in glob.glob(os.path.join(hwmon, 'temp*_label')):
                 basename = os.path.basename(label_path)
