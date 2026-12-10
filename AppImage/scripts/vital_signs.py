@@ -225,7 +225,7 @@ def temperature_sensor_inventory(readings=None):
     """Return all reported sensors, including invalid readings, for the UI."""
     readings = temperatures() if readings is None else readings
     result = []
-    for sensor_id, chip, label, entry in _temperature_sensor_rows(readings):
+    for row_index, (sensor_id, chip, label, entry) in enumerate(_temperature_sensor_rows(readings)):
         values = {}
         for field in ('current', 'high', 'critical'):
             value = getattr(entry, field, None)
@@ -234,7 +234,8 @@ def temperature_sensor_inventory(readings=None):
                 else None
             )
         result.append({
-            'sensor_id': sensor_id, 'chip_name': chip, 'sensor_label': label, **values
+            'sensor_id': sensor_id, 'sensor_index': row_index,
+            'chip_name': chip, 'sensor_label': label, **values
         })
     return result
 
