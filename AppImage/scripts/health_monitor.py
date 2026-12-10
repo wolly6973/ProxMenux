@@ -636,7 +636,14 @@ class HealthMonitor:
     def _sample_cpu_temperature(self):
         """Temperature sample: the highest sensor reading, shared through vital_signs."""
         try:
-            max_temp = vital_signs.highest_temperature(vital_signs.temperatures(max_age=0))
+            excluded_sensors = {
+                item['sensor_id']
+                for item in health_persistence.get_excluded_temperature_sensors()
+            }
+            max_temp = vital_signs.highest_temperature(
+                vital_signs.temperatures(max_age=0),
+                excluded_sensors=excluded_sensors,
+            )
             if max_temp is None:
                 return
             current_time = time.time()

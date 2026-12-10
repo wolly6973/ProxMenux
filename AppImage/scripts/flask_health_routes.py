@@ -644,6 +644,73 @@ def delete_storage_exclusion(storage_name):
 
 
 # ═══════════════════════════════════════════════════════════════════════════
+# TEMPERATURE SENSOR EXCLUSION ROUTES
+# ═══════════════════════════════════════════════════════════════════════════
+
+def _reset_temperature_health_history():
+    """Drop samples collected under the previous exclusion configuration."""
+    try:
+        health_monitor.state_history['cpu_temp_history'].clear()
+        health_monitor.cached_results.pop('cpu_temp', None)
+        health_monitor.last_check_times.pop('cpu_temp', None)
+    except Exception as e:
+        print(f"[flask_health_routes] Could not reset temperature history: {e}")
+
+
+@health_bp.route('/api/health/temperature-sensors', methods=['GET'])
+@require_auth
+def get_temperature_sensors():
+    """Return all temperature sensors and whether each is excluded."""
+    try:
+        import vital_signs
+        sensors = vital_signs.temperature_sensor_inventory(
+            vital_signs.temperatures(max_age=0)
+        )
+        excluded = {
+            item['sensor_id']
+            for item in health_persistence.get_excluded_temperature_sensors()
+        }
+        for sensor in sensors:
+            sensor['excluded'] = sensor['sensor_id'] in excluded
+        return jsonify({'sensors': sensors})
+    except Exception as e:
+        return jsonify({'error': str(e), 'sensors': []}), 500
+
+
+@health_bp.route('/api/health/temperature-exclusions', methods=['POST'])
+@require_admin_scope
+def save_temperature_sensor_exclusion():
+    """Exclude one sensor from Health Monitor temperature calculations."""
+    try:
+        data = request.get_json(silent=True) or {}
+        sensor_id = str(data.get('sensor_id') or '').strip()
+        chip_name = str(data.get('chip_name') or '').strip()
+        sensor_label = str(data.get('sensor_label') or '').strip()
+        if (not sensor_id or len(sensor_id) > 512 or not chip_name or len(chip_name) > 128
+                or not sensor_label or len(sensor_label) > 128):
+            return jsonify({'error': 'sensor_id, chip_name and sensor_label are required'}), 400
+        if not health_persistence.exclude_temperature_sensor(sensor_id, chip_name, sensor_label):
+            return jsonify({'error': 'Failed to save temperature sensor exclusion'}), 500
+        _reset_temperature_health_history()
+        return jsonify({'success': True, 'sensor_id': sensor_id})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@health_bp.route('/api/health/temperature-exclusions/<path:sensor_id>', methods=['DELETE'])
+@require_admin_scope
+def delete_temperature_sensor_exclusion(sensor_id):
+    """Restore a sensor to Health Monitor temperature calculations."""
+    try:
+        if not health_persistence.remove_temperature_sensor_exclusion(sensor_id):
+            return jsonify({'error': 'Temperature sensor exclusion not found'}), 404
+        _reset_temperature_health_history()
+        return jsonify({'success': True, 'sensor_id': sensor_id})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+# ═══════════════════════════════════════════════════════════════════════════
 # NETWORK INTERFACE EXCLUSION ROUTES
 # ═══════════════════════════════════════════════════════════════════════════
 

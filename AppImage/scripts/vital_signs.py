@@ -155,9 +155,48 @@ def cpu_temperature(readings=None):
     return 0
 
 
-def highest_temperature(readings=None):
-    """The highest temperature any sensor reports, or None."""
+def _temperature_sensor_rows(readings):
+    """Yield stable sensor IDs and readings; hwmonN is deliberately not used."""
+    occurrences = {}
+    for chip in sorted(readings):
+        for index, entry in enumerate(readings[chip]):
+            label = str(getattr(entry, 'label', '') or '').strip()
+            identity_label = label or f'Sensor {index + 1}'
+            base = f'{chip}::{identity_label}'
+            occurrence = occurrences.get(base, 0) + 1
+            occurrences[base] = occurrence
+            sensor_id = base if occurrence == 1 else f'{base}#{occurrence}'
+            yield sensor_id, chip, identity_label, entry
+
+
+def temperature_sensor_inventory(readings=None):
+    """Return all reported sensors, including invalid readings, for the UI."""
     readings = temperatures() if readings is None else readings
-    values = [float(entry.current) for entries in readings.values() for entry in entries
-              if isinstance(entry.current, (int, float)) and 0 < entry.current < 150]
+    result = []
+    for sensor_id, chip, label, entry in _temperature_sensor_rows(readings):
+        values = {}
+        for field in ('current', 'high', 'critical'):
+            value = getattr(entry, field, None)
+            values[field] = (
+                float(value) if isinstance(value, (int, float)) and math.isfinite(float(value))
+                else None
+            )
+        result.append({
+            'sensor_id': sensor_id, 'chip_name': chip, 'sensor_label': label, **values
+        })
+    return result
+
+
+def highest_temperature(readings=None, excluded_sensors=None):
+    """Highest valid, non-excluded sensor temperature, or None."""
+    readings = temperatures() if readings is None else readings
+    excluded = set(excluded_sensors or ())
+    values = []
+    for sensor_id, _chip, _label, entry in _temperature_sensor_rows(readings):
+        current = getattr(entry, 'current', None)
+        if sensor_id in excluded:
+            continue
+        if (isinstance(current, (int, float)) and math.isfinite(float(current))
+                and 0 < current < 150):
+            values.append(float(current))
     return max(values) if values else None

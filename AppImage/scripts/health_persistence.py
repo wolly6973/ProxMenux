@@ -448,6 +448,21 @@ class HealthPersistence:
                 reason TEXT
             )
         ''')
+
+        # Key by chip name and sensor label, not hwmonN, which can change at boot.
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS excluded_temperature_sensors (
+                sensor_id TEXT PRIMARY KEY,
+                chip_name TEXT NOT NULL,
+                sensor_label TEXT NOT NULL,
+                excluded_at TEXT NOT NULL,
+                reason TEXT
+            )
+        ''')
+        cursor.execute(
+            'CREATE INDEX IF NOT EXISTS idx_excluded_temperature_sensors '
+            'ON excluded_temperature_sensors(sensor_id)'
+        )
         
         conn.commit()
         
@@ -457,7 +472,8 @@ class HealthPersistence:
         required_tables = {'errors', 'events', 'system_capabilities', 'user_settings', 
                           'notification_history', 'notification_last_sent', 'notification_delivery_claims',
                           'disk_registry', 'disk_observations', 
-                          'excluded_storages', 'excluded_interfaces', 'excluded_disks'}
+                          'excluded_storages', 'excluded_interfaces', 'excluded_disks',
+                          'excluded_temperature_sensors'}
         missing = required_tables - tables
         if missing:
             print(f"[HealthPersistence] WARNING: Missing tables after init: {missing}")
@@ -3245,6 +3261,58 @@ class HealthPersistence:
             print(f"[HealthPersistence] Error removing interface exclusion: {e}")
             return False
     
+    # ------------------------------------------------------------------
+    # Temperature sensor exclusions
+    # ------------------------------------------------------------------
+
+    def get_excluded_temperature_sensors(self) -> List[Dict[str, Any]]:
+        """Return all sensors excluded from Health Monitor temperature calculations."""
+        try:
+            with self._db_connection(row_factory=True) as conn:
+                rows = conn.execute('''
+                    SELECT sensor_id, chip_name, sensor_label, excluded_at, reason
+                    FROM excluded_temperature_sensors
+                    ORDER BY chip_name, sensor_label
+                ''').fetchall()
+                return [dict(row) for row in rows]
+        except Exception as e:
+            print(f"[HealthPersistence] Error getting temperature sensor exclusions: {e}")
+            return []
+
+    def exclude_temperature_sensor(self, sensor_id: str, chip_name: str,
+                                   sensor_label: str, reason: str = None) -> bool:
+        """Persist an exclusion using the stable chip-name + sensor-label identity."""
+        try:
+            with self._db_connection() as conn:
+                conn.execute('''
+                    INSERT INTO excluded_temperature_sensors
+                    (sensor_id, chip_name, sensor_label, excluded_at, reason)
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(sensor_id) DO UPDATE SET
+                        chip_name = excluded.chip_name,
+                        sensor_label = excluded.sensor_label,
+                        reason = excluded.reason
+                ''', (sensor_id, chip_name, sensor_label, datetime.now().isoformat(), reason))
+                conn.commit()
+                return True
+        except Exception as e:
+            print(f"[HealthPersistence] Error excluding temperature sensor: {e}")
+            return False
+
+    def remove_temperature_sensor_exclusion(self, sensor_id: str) -> bool:
+        """Restore a sensor to Health Monitor temperature calculations."""
+        try:
+            with self._db_connection() as conn:
+                cursor = conn.execute(
+                    'DELETE FROM excluded_temperature_sensors WHERE sensor_id = ?',
+                    (sensor_id,),
+                )
+                conn.commit()
+                return cursor.rowcount > 0
+        except Exception as e:
+            print(f"[HealthPersistence] Error removing temperature sensor exclusion: {e}")
+            return False
+
     # ------------------------------------------------------------------
     # Disk exclusions
     # ------------------------------------------------------------------
