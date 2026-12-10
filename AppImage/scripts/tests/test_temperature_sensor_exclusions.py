@@ -49,17 +49,41 @@ class TemperatureSensorExclusionTests(unittest.TestCase):
         self.assertEqual(by_id["nct6792::SYSTIN"]["current"], 32.0)
         self.assertEqual(len(inventory), 4)
 
-    def test_duplicate_labels_receive_distinct_stable_ids(self):
+    def test_duplicate_labels_do_not_get_order_dependent_ids(self):
         readings = {"chip": [
             SimpleNamespace(label="Temp", current=30.0),
             SimpleNamespace(label="Temp", current=31.0),
         ]}
-        first = self.vital_signs.temperature_sensor_inventory(readings)
-        second = self.vital_signs.temperature_sensor_inventory(readings)
-        self.assertEqual([item["sensor_id"] for item in first],
-                         ["chip::Temp", "chip::Temp#2"])
-        self.assertEqual([item["sensor_id"] for item in first],
-                         [item["sensor_id"] for item in second])
+        with mock.patch.object(
+            self.vital_signs, "_hwmon_sensor_identities", return_value=None
+        ):
+            inventory = self.vital_signs.temperature_sensor_inventory(readings)
+            self.assertEqual(
+                [item["sensor_id"] for item in inventory],
+                ["chip::Temp", "chip::Temp"],
+            )
+            # The ambiguous label is treated as one exclusion group rather
+            # than assigning fragile #1/#2 identities based on list order.
+            self.assertIsNone(self.vital_signs.highest_temperature(
+                readings, excluded_sensors={"chip::Temp"}))
+
+    def test_sysfs_identity_uses_device_path_and_kernel_channel(self):
+        readings = {"chip": [
+            SimpleNamespace(label="Temp", current=30.0),
+            SimpleNamespace(label="Temp", current=31.0),
+        ]}
+        with mock.patch.object(
+            self.vital_signs, "_hwmon_sensor_identities",
+            return_value=("/sys/devices/platform/chip", {1: "Temp", 2: "Temp"}),
+        ):
+            inventory = self.vital_signs.temperature_sensor_inventory(readings)
+        self.assertEqual(
+            [item["sensor_id"] for item in inventory],
+            [
+                "chip::/sys/devices/platform/chip::temp1::Temp",
+                "chip::/sys/devices/platform/chip::temp2::Temp",
+            ],
+        )
 
     def test_exclusions_persist_and_can_be_removed(self):
         with tempfile.TemporaryDirectory() as directory:
